@@ -11,7 +11,7 @@ set $down j
 set $up k
 set $right l
 set $term foot
-set $menu wmenu-run -i -f "pango: IosevkaTerm Nerd Font 10" -p "run:" -b -N 285577e0 -M 285577bb -S 696969
+set $menu wmenu-run -i -f "IosevkaTerm Nerd Font 10" -p "run:" -b -N 285577e0 -M 285577e0 -S 696969
 
 ### theming
 # cursor theme
