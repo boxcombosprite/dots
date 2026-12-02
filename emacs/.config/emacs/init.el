@@ -17,11 +17,11 @@
 (global-display-line-numbers-mode 1)
 
 (setq display-line-numbers-type 'relative)
+(setq trusted-content '("~/workbench/dev/"))
 
 (keymap-global-set "C-h" #'delete-backward-char)
 
 (load "init.elfeed")
-(load "init.tuareg")
 (load "init.eglot")
 (load "init.company")
-
+(load "init.ocaml")

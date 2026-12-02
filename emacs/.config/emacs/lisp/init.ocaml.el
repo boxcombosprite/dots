@@ -10,3 +10,5 @@
 	  (lambda()
 	    (setq-local comment-style 'multi-line)
 	    (setq-local comment-continue "   ")))
+
+(use-package ocp-indent)
