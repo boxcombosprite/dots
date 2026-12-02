@@ -43,19 +43,23 @@ exec_always {
 output * bg /home/pasta/wallpapers/kazakhstan.jpg stretch
 
 exec swayidle -w \
-    timeout 300 'swaylock -f -c 000000' \
-    timeout 600 'swaymsg "output * power off"' resume 'swaymsg "output * power on"' \
+    timeout 900 'swaylock -f -c 000000' \
+    timeout 1200 'swaymsg "output * power off"' resume 'swaymsg "output * power on"' \
     before-sleep 'swaylock -f -c 000000'
 
 for_window [app_id="org.jellyfin.JellyfinDesktop"] inhibit_idle fullscreen
 for_window [app_id="mpv"] inhibit_idle fullscreen
 
-input "1267:12615:DELL0B21:00_04F3:3147_Touchpad" {
+input type:touchpad {
     click_method clickfinger
     clickfinger_button_map lrm
     dwt disabled
     natural_scroll enabled
     middle_emulation enabled
+}
+
+input type:keyboard {
+    xkb_options ctrl:nocaps
 }
 
 ### key bindings

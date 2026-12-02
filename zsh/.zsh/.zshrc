@@ -50,11 +50,13 @@ bindkey -v
 autoload edit-command-line; zle -N edit-command-line
 bindkey -M vicmd v edit-command-line
 bindkey -M viins '^[.' insert-last-word
+bindkey -M viins '^y' autosuggest-accept
 
 
 alias ls='ls --color=auto'
 alias vim='nvim'
 alias vxxd='vim -b -c ":%!xxd" -c "set nomodified ft=xxd"'
+alias cmctl='sudo connmanctl'
 
 
 [[ ! -r '/home/pasta/.opam/opam-init/init.zsh' ]] || source '/home/pasta/.opam/opam-init/init.zsh' > /dev/null 2> /dev/null
