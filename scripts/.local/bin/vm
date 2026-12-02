@@ -1,10 +1,12 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # shitty helper script for launching a qemu image
 set -euo pipefail
 
 e=[!]
 i=[+]
 v=[*]
+
+BRIDGE_HELPER=/usr/libexec/qemu-bridge-helper
 
 show_help() {
   echo \
@@ -38,13 +40,13 @@ install specific options:
 "
 }
 
-LONGOPTS=memory:,cores:,network:,size:,disks:,isos:,secure-boot,tpm2,disable-virtio,hv-enlightenments,monitor,snapshot,no-graphics,verbose,help
-OPTIONS=m:c:n:s:d:i:blkojptvh
+LONGOPTS=memory:,cores:,network:,size:,disks:,isos:,extra-flags:,secure-boot,tpm2,disable-virtio,hv-enlightenments,monitor,snapshot,no-graphics,verbose,help
+OPTIONS=m:c:n:s:d:i:e:blkojptvh
 
 PARSED=$(getopt --options=$OPTIONS --longoptions=$LONGOPTS --name "$0" -- "$@") || exit 2
 eval set -- "$PARSED"
 
-MEM=4G CORES=2 NET=nat SIZE=20G GRAPHIC=1 ARCH=x86_64 VERBOSE=0 SECURE_BOOT=0 TPM2=0 VIRTIO=1 MONITOR=0 SNAPSHOT=0 EXTRA_FLAGS="" HV_ENLIGHTENMENTS=0
+MEM=4G CORES=2 NET=nat SIZE=20G GRAPHIC=1 ARCH=x86_64 VERBOSE=0 SECURE_BOOT=0 TPM2=0 VIRTIO=1 MONITOR=0 SNAPSHOT=0 EXTRA_FLAGS="" HV_ENLIGHTENMENTS=0 CDROM=""
 while true; do
   case $1 in
     -m|--memory)
@@ -113,8 +115,8 @@ while true; do
       shift
       ;;
     -e|--extra-flags)
-      EXTRA_FLAGS=$1
-      shift
+      EXTRA_FLAGS="$2"
+      shift 2
       ;;
     -h|--help)
       show_help
@@ -139,7 +141,7 @@ if [[ $# -ne 2 ]]; then
   exit 2
 fi
 
-DIF=$(ip route | grep default | awk '{print $5}')
+DIF=${DIF:-$(ip route | grep default | awk '{print $5}')}
 
 INSTALL=0 RUN=0
 case $1 in
@@ -158,9 +160,10 @@ esac
 
 [[ $INSTALL -eq 1 ]] && {
   img_basename="$(basename $1)"
-  DRIVE="${img_basename%%.*}.qcow2"
+  CDROM="$img_basename"
+  DRIVE="${img_basename%.*}.qcow2"
   echo "$i creating qemu image..."
-  qemu-img create -f qcow $DRIVE $SIZE
+  qemu-img create -f qcow2 $DRIVE $SIZE
 } || DRIVE="$1"
 
 del_jump() {
@@ -202,6 +205,7 @@ config_networking() {
   [[ $NET != isolated ]] && {
     echo "$i configuring ip addressing..."
     sudo ip address add 172.20.0.1/16 dev br0 2>/dev/null || true
+    sudo ip link set br0 up
     echo "$i setting up bridge firewall rules..."
     sudo nft -f - << EOF
 table inet filter {
@@ -216,10 +220,11 @@ table inet filter {
 }
 EOF
   }
-  grep -q "^allow br0$" /etc/qemu/bridge.conf || sudo echo "allow br0" >> /etc/qemu/bridge.conf
+  [[ -f /etc/qemu/bridge.conf ]] || { sudo mkdir -p /etc/qemu; sudo touch /etc/qemu/bridge.conf; }
+  grep -q "^allow br0$" /etc/qemu/bridge.conf || echo "allow br0" | sudo tee -a /etc/qemu/bridge.conf
 
   #printf -v MACADDR "52:54:%02x:%02x:%02x:%02x" $(( $RANDOM & 0xff)) $(( $RANDOM & 0xff )) $(( $RANDOM & 0xff)) $(( $RANDOM & 0xff ))
-  NETARG="bridge,helper=/usr/lib/qemu/qemu-bridge-helper,model=virtio-net-pci"
+  NETARG="bridge,helper=$BRIDGE_HELPER,model=virtio-net-pci"
   case $NET in
     nat)
       sudo ip link set $DIF nomaster
@@ -276,18 +281,18 @@ go() {
     -nic $NETARG \
     -machine q35 \
     -accel kvm \
-    -drive file=$DRIVE,index=0,media=disk,if=virtio"
-  [[ $HV_ENLIGHTENMENTS -eq 1 ]] && CMD="$CMD -cpu host,hv_relaxed,hv_spinlocks=0x1fff,hv_vapic,hv_time" || CMD="$CMD -cpu host"
-  [[ $GRAPHIC -eq 0 ]] && CMD="$CMD -nographic"
-  [[ $SNAPSHOT -eq 1 ]] && CMD="$CMD -snapshot"
-  [[ $INSTALL -eq 1 ]] && CMD="$CMD -drive file=$DRIVE,index=2,media=cdrom"
-  [[ $TPM2 -eq 1 ]] && CMD="$CMD -chardev socket,id=chrtpm,path=$TPM_LOC/swtpm-sock \
+    -drive file=$DRIVE,format=qcow2,index=0,media=disk,if=virtio"
+  [[ $HV_ENLIGHTENMENTS -eq 1 ]] && CMD+=" -cpu host,hv_relaxed,hv_spinlocks=0x1fff,hv_vapic,hv_time" || CMD="$CMD -cpu host"
+  [[ $GRAPHIC -eq 0 ]] && CMD+=" -nographic"
+  [[ $SNAPSHOT -eq 1 ]] && CMD+=" -snapshot"
+  [[ $INSTALL -eq 1 ]] && CMD+=" -drive file=$CDROM,index=2,media=cdrom"
+  [[ $TPM2 -eq 1 ]] && CMD+=" -chardev socket,id=chrtpm,path=$TPM_LOC/swtpm-sock \
     -tpmdev emulator,id=tpm0,chardev=chrtpm \
     -device tpm-tis,tpmdev=tpm0"
-  [[ $SECURE_BOOT -eq 1 ]] && CMD="$CMD -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/ovmf/OVMF_CODE_4M.secboot.fd \
+  [[ $SECURE_BOOT -eq 1 ]] && CMD+=" -drive if=pflash,format=raw,readonly=on,file=/usr/share/edk2/ovmf/OVMF_CODE_4M.secboot.fd \
     -drive if=pflash,format=raw,file=$UEFI_VAR_LOC/OVMF_VARS_4M.secboot.fd"
-  CMD="$CMD $EXTRA_FLAGS"
-  [[ $MONITOR -eq 1 ]] && CMD="$CMD -monitor unix:/tmp/qemu-monitor.sock,server,nowait &"
+  CMD+=" $EXTRA_FLAGS"
+  [[ $MONITOR -eq 1 ]] && CMD+=" -monitor unix:/tmp/qemu-monitor.sock,server,nowait &"
 
   $CMD
   [[ $MONITOR -eq 1 ]] && nc -U /tmp/qemu-monitor.sock
