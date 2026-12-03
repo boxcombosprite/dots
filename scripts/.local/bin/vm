@@ -1,5 +1,9 @@
 #!/usr/bin/env bash
 # shitty helper script for launching a qemu image
+
+: ${ELV_MTHD:="doas"}
+: ${BRIDGE_HELPER:="/usr/libexec/qemu-bridge-helper"}
+
 set -euo pipefail
 
 e=[!]
@@ -169,9 +173,9 @@ esac
 del_jump() {
   local h
   # parse out handle from nft, not sure of a better way to do this
-  handles=$(sudo nft -a list chain "$1" "$2" "$3" 2>/dev/null | awk -v c="$4" '$0 ~ c { print $NF }')
+  handles=$($ELV_MTHD nft -a list chain "$1" "$2" "$3" 2>/dev/null | awk -v c="$4" '$0 ~ c { print $NF }')
   [[ -n $handles ]] && echo $handles | while read -r h; do
-    sudo nft delete rule "$1" "$2" "$3" handle "$h" 2>/dev/null
+    $ELV_MTHD nft delete rule "$1" "$2" "$3" handle "$h" 2>/dev/null
   done
 }
 
@@ -181,17 +185,17 @@ cleanup() {
   del_jump inet filter input qemu
   del_jump inet filter forward qemu
   del_jump inet nat postrouting qemu
-  sudo nft flush chain inet filter qemu-input 2>/dev/null
-  sudo nft flush chain inet filter qemu-forward 2>/dev/null
-  sudo nft delete chain inet filter qemu-input 2>/dev/null
-  sudo nft delete chain inet filter qemu-forward 2>/dev/null
-  sudo nft flush chain inet nat qemu-postrouting 2>/dev/null
-  sudo nft delete chain inet nat qemu-postrouting 2>/dev/null
-  sudo nft delete chain inet nat postrouting 2>/dev/null
-  [[ $NET == bridge ]] && sudo ip link set "$DIF" nomaster
+  $ELV_MTHD nft flush chain inet filter qemu-input 2>/dev/null
+  $ELV_MTHD nft flush chain inet filter qemu-forward 2>/dev/null
+  $ELV_MTHD nft delete chain inet filter qemu-input 2>/dev/null
+  $ELV_MTHD nft delete chain inet filter qemu-forward 2>/dev/null
+  $ELV_MTHD nft flush chain inet nat qemu-postrouting 2>/dev/null
+  $ELV_MTHD nft delete chain inet nat qemu-postrouting 2>/dev/null
+  $ELV_MTHD nft delete chain inet nat postrouting 2>/dev/null
+  [[ $NET == bridge ]] && $ELV_MTHD ip link set "$DIF" nomaster
   [[ -f /var/run/dnsmasq.pid ]] && {
-    sudo kill $(cat /var/run/dnsmasq.pid)
-    sudo rm /var/run/dnsmasq.pid
+    $ELV_MTHD kill $(cat /var/run/dnsmasq.pid)
+    $ELV_MTHD rm /var/run/dnsmasq.pid
   }
 }
 
@@ -200,13 +204,14 @@ trap cleanup EXIT
 config_networking() {
   ip -br -f bridge link | grep -w -q ^br0 || {
     echo "$i creating bridge interface..."
-    sudo ip link add name br0 type bridge
+    $ELV_MTHD ip link add name br0 type bridge
   }
   [[ $NET != isolated ]] && {
     echo "$i configuring ip addressing..."
-    sudo ip address add 172.20.0.1/16 dev br0 2>/dev/null || true
+    $ELV_MTHD ip address add 172.20.0.1/16 dev br0 2>/dev/null || true
+    sudo ip link set br0 up
     echo "$i setting up bridge firewall rules..."
-    sudo nft -f - << EOF
+    $ELV_MTHD nft -f - << EOF
 table inet filter {
   chain input {
     counter jump qemu-input comment qemu
@@ -219,16 +224,16 @@ table inet filter {
 }
 EOF
   }
-  grep -q "^allow br0$" /etc/qemu/bridge.conf || sudo echo "allow br0" >> /etc/qemu/bridge.conf
+  grep -q "^allow br0$" /etc/qemu/bridge.conf || echo "allow br0" | $ELV_MTHD tee -a /etc/qemu/bridge.conf
 
   #printf -v MACADDR "52:54:%02x:%02x:%02x:%02x" $(( $RANDOM & 0xff)) $(( $RANDOM & 0xff )) $(( $RANDOM & 0xff)) $(( $RANDOM & 0xff ))
-  NETARG="bridge,helper=/usr/lib/qemu/qemu-bridge-helper,model=virtio-net-pci"
+  NETARG="bridge,helper=$BRIDGE_HELPER,model=virtio-net-pci"
   case $NET in
     nat)
-      sudo ip link set $DIF nomaster
-      sudo sysctl -w net.ipv4.ip_forward=1 > /dev/null && echo "$i enabled ipv4 forwarding"
+      $ELV_MTHD ip link set $DIF nomaster
+      $ELV_MTHD sysctl -w net.ipv4.ip_forward=1 > /dev/null && echo "$i enabled ipv4 forwarding"
       echo "$i adding firewall rules for nat..."
-      sudo nft -f - << EOF
+      $ELV_MTHD nft -f - << EOF
 table inet filter {
   chain forward {
     counter jump qemu-forward comment qemu
@@ -251,12 +256,12 @@ EOF
     ;;
     bridge)
       echo "$i setting up bridged networking..."
-      sudo ip link set $DIF master br0
+      $ELV_MTHD ip link set $DIF master br0
     ;;
   esac
 
   echo "$i starting dnsmasq..."
-  sudo dnsmasq -C /dev/null --interface=br0 --bind-interfaces --dhcp-range=172.20.0.2,172.20.255.254 &
+  $ELV_MTHD dnsmasq -C /dev/null --interface=br0 --bind-interfaces --dhcp-range=172.20.0.2,172.20.255.254 &
 }
 
 setup_tpm() {
