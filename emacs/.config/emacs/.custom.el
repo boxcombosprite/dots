@@ -6,7 +6,8 @@
  ;; If there is more than one, they won't work right.
  '(custom-enabled-themes '(wheatgrass))
  '(package-selected-packages
-   '(company compat d-mode elfeed magit markdown-mode tuareg utop)))
+   '(company compat d-mode elfeed magit markdown-mode ocp-indent tuareg
+	     utop)))
 (custom-set-faces
  ;; custom-set-faces was added by Custom.
  ;; If you edit it by hand, you could mess it up, so be careful.
