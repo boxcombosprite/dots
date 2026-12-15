@@ -25,3 +25,4 @@
 (load "init.eglot")
 (load "init.company")
 (load "init.ocaml")
+(load "init.csharp")
