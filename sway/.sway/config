@@ -170,6 +170,7 @@ bindsym $mod+r mode "resize"
 for_window [class="Godot"] floating enable
 for_window [class="REAPER"] floating enable
 for_window [class="Unity-.*"] floating enable
+for_window [class="steam"] floating enable
 
 bar {
     position top
